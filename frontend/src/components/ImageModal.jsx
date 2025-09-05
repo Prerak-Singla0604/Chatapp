@@ -1,32 +1,37 @@
+import { useEffect } from "react";
 import { X } from "lucide-react";
 
 const ImageModal = ({ imageUrl, onClose }) => {
   if (!imageUrl) return null;
 
+  // Close on Escape key
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
   return (
-    // Backdrop
     <div
-      className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50"
+      className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50"
       onClick={onClose}
     >
-      {/* Modal Content */}
       <div
-        className="relative bg-base-100 p-4 rounded-lg max-w-4xl max-h-[90vh] "
-        onClick={(e) => e.stopPropagation()} // Prevent closing when clicking on the image
+        className="relative bg-base-100 rounded-lg shadow-xl w-[90vw] max-w-4xl h-[90vh] flex items-center justify-center p-4"
+        onClick={(e) => e.stopPropagation()}
       >
-        {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute -top-4 -right-4 bg-red-500 text-white rounded-full p-1.5 z-10"
+          className="absolute top-3 right-3 bg-white/80 hover:bg-white text-gray-800 rounded-full p-2 shadow-md transition"
         >
-          <X size={20} />
+          <X size={22} />
         </button>
-
-        {/* Image */}
         <img
           src={imageUrl}
           alt="Preview"
-          className="max-w-full max-h-[85vh] object-contain rounded-md"
+          className="max-w-full max-h-full object-contain rounded-md"
         />
       </div>
     </div>

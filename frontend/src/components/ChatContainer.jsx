@@ -1,104 +1,13 @@
-// import { useChatStore } from "../store/useChatStore";
-// import { useEffect, useRef } from "react";
-
-// import ChatHeader from "./ChatHeader";
-// import MessageInput from "./MessageInput";
-// import MessageSkeleton from "./skeletons/MessageSkeleton";
-// import { useAuthStore } from "../store/useAuthStore";
-// import { formatMessageTime } from "../lib/utils";
-
-// const ChatContainer = () => {
-//   const {
-//     messages,
-//     getMessages,
-//     isMessagesLoading,
-//     selectedUser,
-//     subscribeToMessages,
-//     unsubscribeFromMessages,
-//   } = useChatStore();
-//   const { authUser } = useAuthStore();
-//   const messageEndRef = useRef(null);
-
-//   useEffect(() => {
-//     getMessages(selectedUser._id);
-
-//     subscribeToMessages();
-
-//     return () => unsubscribeFromMessages();
-//   }, [selectedUser._id, getMessages, subscribeToMessages, unsubscribeFromMessages]);
-
-//   useEffect(() => {
-//     if (messageEndRef.current && messages) {
-//       messageEndRef.current.scrollIntoView({ behavior: "smooth" });
-//     }
-//   }, [messages]);
-
-//   if (isMessagesLoading) {
-//     return (
-//       <div className="flex-1 flex flex-col overflow-auto">
-//         <ChatHeader />
-//         <MessageSkeleton />
-//         <MessageInput />
-//       </div>
-//     );
-//   }
-
-//   return (
-//     <div className="flex-1 flex flex-col overflow-auto">
-//       <ChatHeader />
-
-//       <div className="flex-1 overflow-y-auto p-4 space-y-4">
-//         {messages.map((message) => (
-//           <div
-//             key={message._id}
-//             className={`chat ${message.senderId === authUser._id ? "chat-end" : "chat-start"}`}
-//             ref={messageEndRef}
-//           >
-//             <div className=" chat-image avatar">
-//               <div className="size-10 rounded-full border">
-//                 <img
-//                   src={
-//                     message.senderId === authUser._id
-//                       ? authUser.profilePic || "/avatar.png"
-//                       : selectedUser.profilePic || "/avatar.png"
-//                   }
-//                   alt="profile pic"
-//                 />
-//               </div>
-//             </div>
-//             <div className="chat-header mb-1">
-//               <time className="text-xs opacity-50 ml-1">
-//                 {formatMessageTime(message.createdAt)}
-//               </time>
-//             </div>
-//             <div className="chat-bubble flex flex-col">
-//               {message.image && (
-//                 <img
-//                   src={message.image}
-//                   alt="Attachment"
-//                   className="sm:max-w-[200px] rounded-md mb-2"
-//                 />
-//               )}
-//               {message.text && <p>{message.text}</p>}
-//             </div>
-//           </div>
-//         ))}
-//       </div>
-
-//       <MessageInput />
-//     </div>
-//   );
-// };
-// export default ChatContainer;
 import { useChatStore } from "../store/useChatStore.js";
-import { useEffect, useRef, useState } from "react"; // Import useState
-
+import { useEffect, useRef, useState } from "react";
 import ChatHeader from "./ChatHeader.jsx";
 import MessageInput from "./MessageInput.jsx";
 import MessageSkeleton from "./skeletons/MessageSkeleton.jsx";
 import { useAuthStore } from "../store/useAuthStore.js";
 import { formatMessageTime } from "../lib/utils.js";
-import ImageModal from "./ImageModal.jsx"; // Import the new component
+import ImageModal from "./ImageModal.jsx";
+import MessageStatus from "./MessageStatus.jsx";
+import { axiosInstance } from "../lib/axios.js";
 
 const ChatContainer = () => {
   const {
@@ -111,29 +20,39 @@ const ChatContainer = () => {
   } = useChatStore();
   const { authUser } = useAuthStore();
   const messageEndRef = useRef(null);
-
-  // --- START: New state and handlers for the modal ---
   const [selectedImage, setSelectedImage] = useState(null);
 
-  const openModal = (imageUrl) => {
-    setSelectedImage(imageUrl);
-  };
-
-  const closeModal = () => {
-    setSelectedImage(null);
-  };
-  // --- END: New state and handlers for the modal ---
+  const openModal = (imageUrl) => setSelectedImage(imageUrl);
+  const closeModal = () => setSelectedImage(null);
 
   useEffect(() => {
-    getMessages(selectedUser._id);
-
-    subscribeToMessages();
-
-    return () => unsubscribeFromMessages();
-  }, [selectedUser._id, getMessages, subscribeToMessages, unsubscribeFromMessages]);
+    if (selectedUser) {
+      getMessages(selectedUser._id);
+      subscribeToMessages();
+    }
+    return () => {
+      unsubscribeFromMessages();
+    };
+  }, [selectedUser, getMessages, subscribeToMessages, unsubscribeFromMessages]);
 
   useEffect(() => {
-    if (messageEndRef.current && messages) {
+    // Mark messages as read when the component mounts or messages change
+    const markAsRead = async () => {
+      if (!selectedUser) return;
+      const unreadMessages = messages.filter(
+        (msg) => msg.receiverId === authUser._id && msg.status !== "seen"
+      );
+      if (unreadMessages.length > 0) {
+        setTimeout(async () => {
+          await axiosInstance.post(`/messages/read/${selectedUser._id}`);
+        }, 1000);
+      }
+    };
+    markAsRead();
+  }, [messages, selectedUser, authUser._id]);
+
+  useEffect(() => {
+    if (messageEndRef.current) {
       messageEndRef.current.scrollIntoView({ behavior: "smooth" });
     }
   }, [messages]);
@@ -153,52 +72,64 @@ const ChatContainer = () => {
       <ChatHeader />
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {messages.map((message) => (
-          <div
-            key={message._id}
-            className={`chat ${message.senderId === authUser._id ? "chat-end" : "chat-start"}`}
-            ref={messageEndRef}
-          >
-            <div className=" chat-image avatar">
-              <div className="size-10 rounded-full border">
-                <img
-                  src={
-                    message.senderId === authUser._id
-                      ? authUser.profilePic || "/avatar.png"
-                      : selectedUser.profilePic || "/avatar.png"
-                  }
-                  alt="profile pic"
-                />
+        {messages.map((message) => {
+          const isSender = message.senderId === authUser._id;
+          const isSending = message.status === "sending"; // Check for sending status
+
+          return (
+            <div
+              key={message._id}
+              className={`chat ${isSender ? "chat-end" : "chat-start"}`}
+              ref={messageEndRef}
+            >
+              <div className="chat-image avatar">
+                <div className="size-10 rounded-full border">
+                  <img
+                    src={
+                      isSender
+                        ? authUser.profilePic || "/avatar.png"
+                        : selectedUser.profilePic || "/avatar.png"
+                    }
+                    alt="profile pic"
+                  />
+                </div>
+              </div>
+              <div
+                className={`chat-header mb-1 flex items-center gap-2 ${
+                  isSender ? "justify-end" : ""
+                }`}
+              >
+                {isSender && <MessageStatus status={message.status} />}
+                <time className="text-xs opacity-50 ml-1">
+                  {formatMessageTime(message.createdAt)}
+                </time>
+              </div>
+              <div
+                // Add opacity for a "sending" effect
+                className={`chat-bubble flex flex-col ${isSending ? "opacity-50" : ""}`}
+              >
+                {message.image && (
+                  <button onClick={() => openModal(message.image)} className="w-full">
+                    <img
+                      src={message.image}
+                      alt="Attachment"
+                      className="sm:max-w-[200px] rounded-md mb-2"
+                    />
+                  </button>
+                )}
+                {message.text && <p>{message.text}</p>}
+                {message.status === "failed" && (
+                  <span className="text-xs text-red-500 mt-1">Failed to send</span>
+                )}
               </div>
             </div>
-            <div className="chat-header mb-1">
-              <time className="text-xs opacity-50 ml-1">
-                {formatMessageTime(message.createdAt)}
-              </time>
-            </div>
-            <div className="chat-bubble flex flex-col">
-              {message.image && (
-                // --- START: Updated image rendering ---
-                <button onClick={() => openModal(message.image)} className="w-fit">
-                  <img
-                    src={message.image}
-                    alt="Attachment"
-                    className="sm:max-w-[200px] rounded-md mb-2 cursor-pointer hover:opacity-80 transition-opacity"
-                  />
-                </button>
-                // --- END: Updated image rendering ---
-              )}
-              {message.text && <p>{message.text}</p>}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <MessageInput />
 
-      {/* --- START: Render the modal --- */}
-      <ImageModal imageUrl={selectedImage} onClose={closeModal} />
-      {/* --- END: Render the modal --- */}
+      {selectedImage && <ImageModal imageUrl={selectedImage} onClose={closeModal} />}
     </div>
   );
 };

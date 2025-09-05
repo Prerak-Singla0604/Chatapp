@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { axiosInstance } from "../lib/axios.js";
 import toast from "react-hot-toast";
 import { io } from "socket.io-client";
+import { useChatStore } from "./useChatStore.js"; // Import the chat store
 
 const BASE_URL = import.meta.env.MODE === "development" ? "http://localhost:5001" : "/";
 
@@ -17,7 +18,6 @@ export const useAuthStore = create((set, get) => ({
   checkAuth: async () => {
     try {
       const res = await axiosInstance.get("/auth/check");
-
       set({ authUser: res.data });
       get().connectSocket();
     } catch (error) {
@@ -48,7 +48,6 @@ export const useAuthStore = create((set, get) => ({
       const res = await axiosInstance.post("/auth/login", data);
       set({ authUser: res.data });
       toast.success("Logged in successfully");
-
       get().connectSocket();
     } catch (error) {
       toast.error(error.response.data.message);
@@ -98,8 +97,25 @@ export const useAuthStore = create((set, get) => ({
     socket.on("getOnlineUsers", (userIds) => {
       set({ onlineUsers: userIds });
     });
+
+    socket.on("newMessage", (newMessage) => {
+      const { selectedUser, incrementUnreadCount } = useChatStore.getState();
+
+      if (selectedUser && newMessage.senderId === selectedUser._id) {
+        // If chat is open with this user, add the message to the view
+        useChatStore.getState().addMessage(newMessage);
+      } else {
+        // If chat is not open, increment the unread count
+        incrementUnreadCount(newMessage.senderId);
+      }
+    });
   },
+
   disconnectSocket: () => {
-    if (get().socket?.connected) get().socket.disconnect();
+    if (get().socket?.connected) {
+      get().socket.off("newMessage"); 
+      get().socket.disconnect();
+      set({ socket: null });
+    }
   },
 }));

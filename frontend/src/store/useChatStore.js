@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import toast from "react-hot-toast";
-import { axiosInstance } from "../lib/axios";
-import { useAuthStore } from "./useAuthStore";
+import { axiosInstance } from "../lib/axios.js";
+import { useAuthStore } from "./useAuthStore.js";
 
 export const useChatStore = create((set, get) => ({
   messages: [],
@@ -9,6 +9,7 @@ export const useChatStore = create((set, get) => ({
   selectedUser: null,
   isUsersLoading: false,
   isMessagesLoading: false,
+  unreadCounts: {},
 
   getUsers: async () => {
     set({ isUsersLoading: true });
@@ -16,7 +17,7 @@ export const useChatStore = create((set, get) => ({
       const res = await axiosInstance.get("/messages/users");
       set({ users: res.data });
     } catch (error) {
-      toast.error(error.response.data.message);
+      toast.error(error.response?.data?.message || "Failed to get users");
     } finally {
       set({ isUsersLoading: false });
     }
@@ -28,41 +29,106 @@ export const useChatStore = create((set, get) => ({
       const res = await axiosInstance.get(`/messages/${userId}`);
       set({ messages: res.data });
     } catch (error) {
-      toast.error(error.response.data.message);
+      toast.error(error.response?.data?.message || "Failed to get messages");
     } finally {
       set({ isMessagesLoading: false });
     }
   },
-  sendMessage: async (messageData) => {
-    const { selectedUser, messages } = get();
+
+  sendMessage: async (messageData, tempMessage) => {
+    const { selectedUser } = get();
+
+    // 1. Optimistically add the temporary message to the state
+    set((state) => ({ messages: [...state.messages, tempMessage] }));
+
     try {
+      // 2. Make the actual API call
       const res = await axiosInstance.post(`/messages/send/${selectedUser._id}`, messageData);
-      set({ messages: [...messages, res.data] });
+      const savedMessage = res.data;
+
+      // 3. On success, find the temporary message and replace it with the real one
+      set((state) => ({
+        messages: state.messages.map((msg) =>
+          msg._id === tempMessage._id ? savedMessage : msg
+        ),
+      }));
     } catch (error) {
-      toast.error(error.response.data.message);
+      toast.error(error.response?.data?.message || "Failed to send message");
+      // 4. On failure, find the temporary message and update its status
+      set((state) => ({
+        messages: state.messages.map((msg) =>
+          msg._id === tempMessage._id ? { ...msg, status: "failed" } : msg
+        ),
+      }));
     }
   },
 
+  getUnreadCounts: async () => {
+    try {
+      const res = await axiosInstance.get("/messages/unread-counts");
+      set({ unreadCounts: res.data });
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to get unread counts");
+    }
+  },
+
+  incrementUnreadCount: (senderId) => {
+    set((state) => {
+      const newCounts = { ...state.unreadCounts };
+      newCounts[senderId] = (newCounts[senderId] || 0) + 1;
+      return { unreadCounts: newCounts };
+    });
+  },
+
+  clearUnreadCount: (senderId) => {
+    set((state) => {
+      const newCounts = { ...state.unreadCounts };
+      delete newCounts[senderId];
+      return { unreadCounts: newCounts };
+    });
+  },
+
+  addMessage: (message) => set((state) => ({ messages: [...state.messages, message] })),
+
   subscribeToMessages: () => {
-    const { selectedUser } = get();
-    if (!selectedUser) return;
-
     const socket = useAuthStore.getState().socket;
+    if (!socket) return;
 
-    socket.on("newMessage", (newMessage) => {
-      const isMessageSentFromSelectedUser = newMessage.senderId === selectedUser._id;
-      if (!isMessageSentFromSelectedUser) return;
+    socket.on("messageStatusUpdate", ({ messageId, status, receiverId }) => {
+      const { selectedUser } = get();
+      if (selectedUser && selectedUser._id === receiverId) {
+        set((state) => ({
+          messages: state.messages.map((msg) =>
+            msg._id === messageId ? { ...msg, status } : msg
+          ),
+        }));
+      }
+    });
 
-      set({
-        messages: [...get().messages, newMessage],
-      });
+    socket.on("messagesSeen", ({ conversationPartner }) => {
+      const { authUser } = useAuthStore.getState();
+      if (authUser._id === conversationPartner) {
+        set((state) => ({
+          messages: state.messages.map((msg) =>
+            msg.senderId === authUser._id ? { ...msg, status: "seen" } : msg
+          ),
+        }));
+      }
     });
   },
 
   unsubscribeFromMessages: () => {
     const socket = useAuthStore.getState().socket;
-    socket.off("newMessage");
+    if (!socket) return;
+    socket.off("messageStatusUpdate");
+    socket.off("messagesSeen");
   },
 
-  setSelectedUser: (selectedUser) => set({ selectedUser }),
+  setSelectedUser: (selectedUser) => {
+    if (selectedUser) {
+      get().clearUnreadCount(selectedUser._id);
+    }
+    set({ selectedUser });
+  },
 }));
+
