@@ -43,16 +43,13 @@ export const sendMessage = async (req, res) => {
 
     let imageUrl;
     if (image) {
-      // Upload base64 image to cloudinary
       const uploadResponse = await cloudinary.uploader.upload(image);
       imageUrl = uploadResponse.secure_url;
     }
 
-    // Default status = "sent"
     let status = "sent";
-
-    const receiverSocketId = getReceiverSocketId(receiverId);
-    if (receiverSocketId) {
+    const receiverSocketIds = getReceiverSocketId(receiverId);
+    if (receiverSocketIds && receiverSocketIds.size > 0) {
       status = "delivered";
     }
 
@@ -66,19 +63,34 @@ export const sendMessage = async (req, res) => {
 
     await newMessage.save();
 
-    // Emit events after saving
-    if (receiverSocketId) {
-      io.to(receiverSocketId).emit("newMessage", newMessage);
+    // --- Start of Fix ---
 
-      // Emit message delivered event back to sender
-      const senderSocketId = getReceiverSocketId(senderId);
-      if (senderSocketId) {
-        io.to(senderSocketId).emit("messageStatusUpdate", {
-          messageId: newMessage._id,
-          status: "delivered",
-        });
-      }
+    // 1. Emit the message to the recipient's tabs (this part is correct)
+    if (receiverSocketIds) {
+      receiverSocketIds.forEach(socketId => {
+        io.to(socketId).emit("newMessage", newMessage);
+      });
     }
+
+    // 2. ✅ Emit the message back to the sender's own tabs to sync the UI
+    const senderSocketIds = getReceiverSocketId(senderId);
+    if (senderSocketIds) {
+        senderSocketIds.forEach(socketId => {
+            // This event will be received by all of the sender's tabs,
+            // including the one that sent it, but that's okay.
+            // It ensures all tabs are in sync.
+            io.to(socketId).emit("newMessage", newMessage);
+
+            // You can also keep the status update if your client needs it separately
+            if (status === "delivered") {
+                io.to(socketId).emit("messageStatusUpdate", {
+                    messageId: newMessage._id,
+                    status: "delivered",
+                });
+            }
+      });
+    }
+    // --- End of Fix ---
 
     res.status(201).json(newMessage);
   } catch (error) {
@@ -91,29 +103,30 @@ export const markMessagesAsRead = async (req, res) => {
     const { id: userToChatId } = req.params;
     const myId = req.user._id;
 
-    // Find messages first
-    const messages = await Message.find({
+    const messagesToUpdate = await Message.find({
       senderId: userToChatId,
       receiverId: myId,
       status: { $ne: "seen" },
     });
 
-    // Update all messages to seen
     await Message.updateMany(
       { senderId: userToChatId, receiverId: myId, status: { $ne: "seen" } },
       { $set: { status: "seen" } }
     );
 
-    const receiverSocketId = getReceiverSocketId(userToChatId);
-    if (receiverSocketId) {
-      // Notify that all messages in this chat are seen
-      io.to(receiverSocketId).emit("messagesSeen", { chatPartnerId: myId });
+    // ✅ Get the Set of all sockets for the user whose messages were just read
+    const receiverSocketIds = getReceiverSocketId(userToChatId);
+    if (receiverSocketIds) {
+      // Loop through all connections to notify them of the status change
+      receiverSocketIds.forEach(socketId => {
+        io.to(socketId).emit("messagesSeen", { chatPartnerId: myId });
 
-      // Send status update for each message
-      messages.forEach((msg) => {
-        io.to(receiverSocketId).emit("messageStatusUpdate", {
-          messageId: msg._id,
-          status: "seen",
+        // Optionally send a status update for each specific message
+        messagesToUpdate.forEach((msg) => {
+          io.to(socketId).emit("messageStatusUpdate", {
+            messageId: msg._id,
+            status: "seen",
+          });
         });
       });
     }

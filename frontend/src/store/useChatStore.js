@@ -94,26 +94,29 @@ export const useChatStore = create((set, get) => ({
     const socket = useAuthStore.getState().socket;
     if (!socket) return;
 
-    socket.on("messageStatusUpdate", ({ messageId, status, receiverId }) => {
-      const { selectedUser } = get();
-      if (selectedUser && selectedUser._id === receiverId) {
+    socket.on("messageStatusUpdate", ({ messageId, status }) => {
         set((state) => ({
-          messages: state.messages.map((msg) =>
-            msg._id === messageId ? { ...msg, status } : msg
-          ),
+            messages: state.messages.map((msg) =>
+                msg._id === messageId ? { ...msg, status } : msg
+            ),
         }));
-      }
     });
 
-    socket.on("messagesSeen", ({ conversationPartner }) => {
+    // ✅ FINAL FIX: The missing listener is now added.
+    socket.on("messagesSeen", ({ chatPartnerId }) => {
       const { authUser } = useAuthStore.getState();
-      if (authUser._id === conversationPartner) {
-        set((state) => ({
-          messages: state.messages.map((msg) =>
-            msg.senderId === authUser._id ? { ...msg, status: "seen" } : msg
-          ),
-        }));
-      }
+      
+      // This logic will run on the sender's client.
+      set((state) => ({
+        messages: state.messages.map((msg) => {
+          // If I am the sender and this message was to the person who just read it,
+          // update its status to "seen".
+          if (msg.senderId === authUser._id && msg.receiverId === chatPartnerId) {
+            return { ...msg, status: "seen" };
+          }
+          return msg;
+        }),
+      }));
     });
   },
 
