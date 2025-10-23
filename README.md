@@ -2,7 +2,7 @@
 
 A full-stack, high-performance chat application built with the MERN stack (MongoDB, Express.js, React, Node.js) and Socket.io. This project provides a seamless, real-time messaging experience with a rich and customizable user interface.
 
-![Demo Link]((https://chatapp-oukq.onrender.com/))
+<a href="https://chatapp-oukq.onrender.com/" target="_blank">Demo Link</a>
 
 ## 🚀 Features
 
