@@ -63,3 +63,31 @@ npm run build
 ```shell
 npm start
 ```
+
+### Run the tests
+
+```shell
+npm test --prefix frontend   # encryption module (Node's built-in Web Crypto)
+npm test --prefix backend    # key/message validation + API test (needs a local `mongod`, otherwise skipped)
+```
+
+The API test starts a throwaway `mongod` in a temporary folder; it never touches the database in your `.env`.
+
+## 🔐 End-to-End Encryption (text messages)
+
+One-to-one text messages, including image captions, are encrypted in the browser before they are sent. The server only stores ciphertext.
+
+- **Keys:** each user has an ECDH P-256 key pair. The private key is created as non-extractable and kept in the browser's IndexedDB (per user). It is never sent to the server or logged. Only the public key is uploaded.
+- **Shared key:** two users derive the same AES-256-GCM key with ECDH + HKDF-SHA-256. Both user IDs, sorted, are part of the HKDF context.
+- **Messages:** every message uses a new random 12-byte IV. The sender and receiver IDs are authenticated data, so swapping them breaks decryption.
+- **Contacts' keys (trust on first use):** the first key seen for a contact is remembered in this browser. If it later changes, the chat shows a warning with both key codes and text sending is blocked until you accept the new key. Messages using a key you haven't accepted are marked "Sent with an unrecognised key".
+- **Your own key:** if this browser's key doesn't match the one on your account (new device, cleared browser data), nothing is replaced automatically. You must reset explicitly; older messages may become unreadable.
+- **Old messages:** messages sent before encryption was added still display as plain text.
+
+### Known limitations
+
+- **Trust on first use can't detect a fake key supplied from the start.** If the server (or someone controlling it) gives you a fake key for a contact the first time you chat, it would go unnoticed. Comparing the key codes shown in the key-change warning in person is the only protection; there is no full safety-number screen yet.
+- **One device per account.** Keys are not synced between browsers. A new device requires a reset, and messages encrypted to the old key can't be read there.
+- **Images are not encrypted** (only the caption is). Metadata (who talks to whom, when, message sizes, online status) is visible to the server.
+- **No forward secrecy.** A stolen private key decrypts all past messages for that key.
+- **A compromised browser (XSS, malicious extension) or a modified frontend served by the server can read messages**, as with any web-based E2EE.
