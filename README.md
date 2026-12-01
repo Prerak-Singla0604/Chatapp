@@ -86,8 +86,6 @@ One-to-one text messages, including image captions, are encrypted in the browser
 
 ### Known limitations
 
-- **Trust on first use can't detect a fake key supplied from the start.** If the server (or someone controlling it) gives you a fake key for a contact the first time you chat, it would go unnoticed. Comparing the key codes shown in the key-change warning in person is the only protection; there is no full safety-number screen yet.
-- **One device per account.** Keys are not synced between browsers. A new device requires a reset, and messages encrypted to the old key can't be read there.
-- **Images are not encrypted** (only the caption is). Metadata (who talks to whom, when, message sizes, online status) is visible to the server.
-- **No forward secrecy.** A stolen private key decrypts all past messages for that key.
-- **A compromised browser (XSS, malicious extension) or a modified frontend served by the server can read messages**, as with any web-based E2EE.
+- **First-time trust:** a fake key supplied the first time you chat with someone isn't detected.
+- **One device per account:** keys aren't synced; a new device needs a key reset.
+- **Not covered:** images, metadata, forward secrecy, and deleted, reordered or replayed messages.
