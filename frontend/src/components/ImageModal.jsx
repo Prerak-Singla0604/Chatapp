@@ -2,16 +2,17 @@ import { useEffect } from "react";
 import { X } from "lucide-react";
 
 const ImageModal = ({ imageUrl, onClose }) => {
-  if (!imageUrl) return null;
-
-  // Close on Escape key
+  // Close on Escape key (hooks must run before any early return)
   useEffect(() => {
+    if (!imageUrl) return;
     const handleKeyDown = (e) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [imageUrl, onClose]);
+
+  if (!imageUrl) return null;
 
   return (
     <div
