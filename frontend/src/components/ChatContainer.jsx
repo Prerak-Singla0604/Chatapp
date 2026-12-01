@@ -8,6 +8,8 @@ import { formatMessageTime } from "../lib/utils.js";
 import ImageModal from "./ImageModal.jsx";
 import MessageStatus from "./MessageStatus.jsx";
 import { axiosInstance } from "../lib/axios.js";
+import EncryptionNotice from "./EncryptionNotice.jsx";
+import { Lock, ShieldAlert } from "lucide-react";
 
 const ChatContainer = () => {
   const {
@@ -61,6 +63,7 @@ const ChatContainer = () => {
     return (
       <div className="flex-1 flex flex-col overflow-auto">
         <ChatHeader />
+        <EncryptionNotice />
         <MessageSkeleton />
         <MessageInput />
       </div>
@@ -70,6 +73,7 @@ const ChatContainer = () => {
   return (
     <div className="flex-1 flex flex-col overflow-auto">
       <ChatHeader />
+      <EncryptionNotice />
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {messages.map((message) => {
@@ -117,7 +121,20 @@ const ChatContainer = () => {
                     />
                   </button>
                 )}
+                {message.e2ee === "pending" && (
+                  <p className="italic opacity-70">Decrypting…</p>
+                )}
+                {message.e2ee === "failed" && (
+                  <p className="italic opacity-70 flex items-center gap-1">
+                    <Lock className="size-4" /> This message couldn&apos;t be decrypted
+                  </p>
+                )}
                 {message.text && <p>{message.text}</p>}
+                {message.e2ee === "unverified" && (
+                  <span className="text-xs text-warning mt-1 flex items-center gap-1">
+                    <ShieldAlert className="size-3" /> Sent with an unrecognised key
+                  </span>
+                )}
                 {message.status === "failed" && (
                   <span className="text-xs text-red-500 mt-1">Failed to send</span>
                 )}

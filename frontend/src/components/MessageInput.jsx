@@ -8,8 +8,10 @@ const MessageInput = () => {
   const [text, setText] = useState("");
   const [imagePreview, setImagePreview] = useState(null);
   const fileInputRef = useRef(null);
-  const { sendMessage } = useChatStore();
+  const { sendMessage, canSendText } = useChatStore();
   const { authUser } = useAuthStore();
+  // Re-evaluated on every store update; text is blocked unless it can be encrypted
+  const textAllowed = canSendText();
 
   const handleImageChange = (e) => {
     const file = e.target.files[0];
@@ -31,9 +33,10 @@ const MessageInput = () => {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const handleSendMessage = (e) => {
+  const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!text.trim() && !imagePreview) return;
+    if (text.trim() && !textAllowed) return;
 
     const tempMessage = {
       _id: crypto.randomUUID(), // A unique temporary ID
@@ -44,14 +47,20 @@ const MessageInput = () => {
       createdAt: new Date().toISOString(),
     };
 
-    sendMessage(
+    const sending = sendMessage(
       { text: text.trim(), image: imagePreview },
       tempMessage
     );
 
+    // Clear the input right away (optimistic), unless the store refused to send
     setText("");
     setImagePreview(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
+
+    if ((await sending) === false) {
+      setText(tempMessage.text);
+      setImagePreview(tempMessage.image);
+    }
   };
 
   return (
@@ -81,7 +90,7 @@ const MessageInput = () => {
           <input
             type="text"
             className="w-full input input-bordered rounded-lg input-sm sm:input-md"
-            placeholder="Type a message..."
+            placeholder={textAllowed ? "Type a message..." : "Text messages are disabled (encryption unavailable)"}
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
@@ -105,7 +114,7 @@ const MessageInput = () => {
         <button
           type="submit"
           className="btn btn-sm btn-circle"
-          disabled={!text.trim() && !imagePreview}
+          disabled={(!text.trim() && !imagePreview) || Boolean(text.trim() && !textAllowed)}
         >
           <Send size={22} />
         </button>
