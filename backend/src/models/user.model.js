@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import publicKeySchema from "./publicKey.schema.js";
 
 const userSchema = new mongoose.Schema(
   {
@@ -19,6 +20,11 @@ const userSchema = new mongoose.Schema(
     profilePic: {
       type: String,
       default: "",
+    },
+    // End-to-end encryption public key (null until the user's browser sets one)
+    publicKey: {
+      type: publicKeySchema,
+      default: null,
     },
   },
   { timestamps: true }

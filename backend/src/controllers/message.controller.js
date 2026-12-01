@@ -3,6 +3,7 @@ import Message from "../models/message.model.js";
 import mongoose from "mongoose";
 import cloudinary from "../lib/cloudinary.js";
 import { getReceiverSocketId, io } from "../lib/socket.js";
+import { publicKeysEqual, validateEncryptedText, validatePublicKey } from "../lib/encryption.js";
 
 export const getUsersForSidebar = async (req, res) => {
   try {
@@ -37,9 +38,51 @@ export const getMessages = async (req, res) => {
 
 export const sendMessage = async (req, res) => {
   try {
-    const { text, image } = req.body;
+    const { text, image, ciphertext, iv, senderPublicKey, receiverPublicKey } = req.body;
     const { id: receiverId } = req.params;
     const senderId = req.user._id;
+
+    if (!mongoose.isValidObjectId(receiverId)) {
+      return res.status(400).json({ error: "Invalid receiver id" });
+    }
+
+    // Text (including image captions) must arrive end-to-end encrypted
+    if (text !== undefined) {
+      return res.status(400).json({ error: "Plain-text messages are not accepted. Text must be encrypted." });
+    }
+
+    const hasEncryptedText = ciphertext !== undefined || iv !== undefined;
+
+    if (!hasEncryptedText && !image) {
+      return res.status(400).json({ error: "Message must contain encrypted text or an image" });
+    }
+
+    if (hasEncryptedText) {
+      const { error } = validateEncryptedText({ ciphertext, iv });
+      if (error) {
+        return res.status(400).json({ error });
+      }
+
+      if (validatePublicKey(senderPublicKey).error || validatePublicKey(receiverPublicKey).error) {
+        return res.status(400).json({ error: "Encrypted messages need valid sender and receiver public keys" });
+      }
+
+      const receiver = await User.findById(receiverId).select("publicKey");
+      if (!receiver) {
+        return res.status(404).json({ error: "Receiver not found" });
+      }
+
+      // The keys the client encrypted with must be both users' current keys
+      if (!publicKeysEqual(senderPublicKey, req.user.publicKey)) {
+        return res.status(409).json({ code: "SENDER_KEY_CHANGED", error: "Your encryption key has changed" });
+      }
+      if (!receiver.publicKey) {
+        return res.status(409).json({ code: "RECIPIENT_NO_KEY", error: "Recipient has not set up encryption" });
+      }
+      if (!publicKeysEqual(receiverPublicKey, receiver.publicKey)) {
+        return res.status(409).json({ code: "RECIPIENT_KEY_CHANGED", error: "Recipient's encryption key has changed" });
+      }
+    }
 
     let imageUrl;
     if (image) {
@@ -56,9 +99,14 @@ export const sendMessage = async (req, res) => {
     const newMessage = new Message({
       senderId,
       receiverId,
-      text,
       image: imageUrl,
       status,
+      ...(hasEncryptedText && {
+        ciphertext,
+        iv,
+        senderPublicKey: req.user.publicKey,
+        receiverPublicKey,
+      }),
     });
 
     await newMessage.save();
